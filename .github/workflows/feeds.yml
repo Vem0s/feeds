@@ -1,0 +1,50 @@
+name: Build feeds
+
+on:
+  schedule:
+    - cron: "*/30 * * * *"      # каждые 30 минут (GitHub может запускать с задержкой)
+  workflow_dispatch:             # кнопка «Run workflow» для ручного запуска
+
+permissions:
+  contents: write                # чтобы сохранять готовые ленты в репозиторий
+
+concurrency:
+  group: feeds
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      TWITCH_CLIENT_ID: ${{ secrets.TWITCH_CLIENT_ID }}
+      TWITCH_CLIENT_SECRET: ${{ secrets.TWITCH_CLIENT_SECRET }}
+      INSTAGRAM_COOKIES: ${{ secrets.INSTAGRAM_COOKIES }}
+      TIKTOK_COOKIES: ${{ secrets.TIKTOK_COOKIES }}
+      TIKTOK_MS_TOKEN: ${{ secrets.TIKTOK_MS_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -U -r requirements.txt     # yt-dlp часто обновляется — всегда берём свежий
+
+      - name: TikTokApi (только если задан TIKTOK_MS_TOKEN)
+        if: env.TIKTOK_MS_TOKEN != ''
+        run: |
+          pip install TikTokApi playwright
+          python -m playwright install --with-deps chromium
+
+      - name: Generate feeds
+        run: python generate_feeds.py
+
+      - name: Commit changes
+        run: |
+          git config user.name "feeds-bot"
+          git config user.email "feeds-bot@users.noreply.github.com"
+          git add docs state.json status.json
+          git diff --cached --quiet || (git commit -m "Update feeds" && git push)
